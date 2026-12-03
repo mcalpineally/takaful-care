@@ -78,11 +78,12 @@
     var debt = num("tc-debt", 0);
     var deps = num("tc-deps", 0);
     var years = parseInt(val("tc-years"), 10) || 10;
+    var khairat = num("tc-khairat", 0);
     var existing = num("tc-existing", 0);
 
     var incomeRepl = income * 12 * years;
     var depsFund = deps * 50000;
-    var totalNeeded = incomeRepl + debt + depsFund;
+    var totalNeeded = incomeRepl + debt + depsFund + khairat;
     var gap = Math.max(0, totalNeeded - existing);
 
     var breakdown = [
@@ -90,6 +91,7 @@
       { label: "Tanggungan hutang", value: debt },
       { label: "Dana tanggungan / pendidikan", value: depsFund }
     ];
+    if (khairat > 0) breakdown.push({ label: "Khairat / perbelanjaan kematian", value: khairat });
     if (existing > 0) breakdown.push({ label: "Tolak: perlindungan sedia ada", value: -existing });
 
     return {
@@ -101,6 +103,7 @@
         "Baki hutang: " + fmtRM(debt),
         "Bilangan tanggungan: " + deps,
         "Tempoh gantian: " + years + " tahun",
+        khairat > 0 ? "Khairat kematian: " + fmtRM(khairat) : null,
         existing > 0 ? "Perlindungan sedia ada: " + fmtRM(existing) : null
       ].filter(Boolean),
       note: "Nilai ini adalah anggaran keperluan perlindungan yang boleh anda hibahkan kepada waris. Caruman bulanan sebenar bergantung kepada umur, kesihatan, status merokok dan plan pilihan. Tinggalkan maklumat untuk sebut harga tepat.",
