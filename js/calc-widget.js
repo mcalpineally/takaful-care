@@ -72,25 +72,35 @@
   }
 
   // ---- compute ------------------------------------------------------------
-  // "needs": standard Malaysian income-replacement method (no double count)
+  // "needs": income-replacement method, with a separate children's education
+  // fund. The per-child figure (~RM108,000) is the publicly reported average
+  // parent spend from primary school to a local-university undergraduate
+  // degree (New Straits Times, 2017). General (non-child) dependants carry a
+  // smaller flat support buffer. Nothing here is tied to any operator or plan.
+  var EDU_PER_CHILD = 108000;      // RM, public NST average (rounded)
+  var SUPPORT_PER_DEP = 50000;     // RM, general support buffer per other dependant
+
   function computeNeeds(cfg) {
     var income = num("tc-income", 0);
     var debt = num("tc-debt", 0);
+    var children = num("tc-children", 0);
     var deps = num("tc-deps", 0);
     var years = parseInt(val("tc-years"), 10) || 10;
     var khairat = num("tc-khairat", 0);
     var existing = num("tc-existing", 0);
 
     var incomeRepl = income * 12 * years;
-    var depsFund = deps * 50000;
-    var totalNeeded = incomeRepl + debt + depsFund + khairat;
+    var eduFund = children * EDU_PER_CHILD;
+    var depsFund = deps * SUPPORT_PER_DEP;
+    var totalNeeded = incomeRepl + debt + eduFund + depsFund + khairat;
     var gap = Math.max(0, totalNeeded - existing);
 
     var breakdown = [
       { label: "Gantian pendapatan (" + years + " tahun)", value: incomeRepl },
-      { label: "Tanggungan hutang", value: debt },
-      { label: "Dana tanggungan / pendidikan", value: depsFund }
+      { label: "Tanggungan hutang", value: debt }
     ];
+    if (eduFund > 0) breakdown.push({ label: "Dana pendidikan anak (" + children + " \u00D7 " + fmtRM(EDU_PER_CHILD) + ")", value: eduFund });
+    if (depsFund > 0) breakdown.push({ label: "Dana sokongan tanggungan lain", value: depsFund });
     if (khairat > 0) breakdown.push({ label: "Khairat / perbelanjaan kematian", value: khairat });
     if (existing > 0) breakdown.push({ label: "Tolak: perlindungan sedia ada", value: -existing });
 
@@ -101,41 +111,53 @@
       inputsSummary: [
         "Pendapatan bulanan: " + fmtRM(income),
         "Baki hutang: " + fmtRM(debt),
-        "Bilangan tanggungan: " + deps,
+        children > 0 ? "Anak perlu dana pendidikan: " + children : null,
+        deps > 0 ? "Tanggungan lain: " + deps : null,
         "Tempoh gantian: " + years + " tahun",
         khairat > 0 ? "Khairat kematian: " + fmtRM(khairat) : null,
         existing > 0 ? "Perlindungan sedia ada: " + fmtRM(existing) : null
       ].filter(Boolean),
-      note: "Nilai ini adalah anggaran keperluan perlindungan yang boleh anda hibahkan kepada waris. Caruman bulanan sebenar bergantung kepada umur, kesihatan, status merokok dan plan pilihan. Tinggalkan maklumat untuk sebut harga tepat.",
+      note: "Dana pendidikan anak menggunakan anggaran purata perbelanjaan seorang anak dari sekolah rendah hingga ijazah universiti tempatan (kira-kira RM108,000, dilaporkan media). Nilai keseluruhan ini adalah anggaran keperluan perlindungan yang boleh anda hibahkan kepada waris. Caruman bulanan sebenar bergantung kepada umur, kesihatan, status merokok dan plan pilihan. Tinggalkan maklumat untuk sebut harga tepat.",
       lead: { nilai: Math.max(0, Math.round(gap)) }
     };
   }
 
-  // "premium": family medical-card monthly contribution estimate
+  // "premium": family medical-card monthly contribution estimate.
+  // Tiers are framed around the two structural price drivers common to every
+  // Malaysian medical plan: the hospital Room & Board (R&B) band and the
+  // annual limit. A deductible / co-payment option lowers the estimate, the
+  // same way a real medical rider prices a shared-cost plan. All figures are
+  // generic industry structures, not tied to any operator or plan.
   function computePremium(cfg) {
     var adultAge = num("tc-adultAge", 35);
     var spouseAge = num("tc-spouseAge", 0);
     var children = num("tc-children", 0);
     var smoker = val("tc-smoker") || "non-smoker";
     var tier = val("tc-tier") || "standard";
+    var deductible = val("tc-deductible") || "none";
 
     var base = tier === "basic" ? 160 : tier === "premium" ? 400 : 250;
     var childUnit = tier === "basic" ? 100 : tier === "premium" ? 220 : 150;
     function ageF(a) { return 1 + Math.max(0, (a - 25) * 0.04); }
+    // deductible / co-payment: higher shared cost = lower contribution
+    var dedF = deductible === "high" ? 0.55 : deductible === "moderate" ? 0.75 : 1;
 
     var adult = base * ageF(adultAge) * (smoker === "smoker" ? 1.5 : 1);
     var spouse = spouseAge > 0 ? base * ageF(spouseAge) : 0;
     var child = children * childUnit;
-    var monthly = adult + spouse + child;
+    var gross = adult + spouse + child;
+    var monthly = gross * dedF;
 
     var breakdown = [
       { label: "Anggaran setahun", value: monthly * 12 },
-      { label: "Untuk ketua keluarga", value: adult }
+      { label: "Untuk ketua keluarga", value: adult * dedF }
     ];
-    if (spouse > 0) breakdown.push({ label: "Untuk pasangan", value: spouse });
-    breakdown.push({ label: "Untuk anak (semua)", value: child });
+    if (spouse > 0) breakdown.push({ label: "Untuk pasangan", value: spouse * dedF });
+    breakdown.push({ label: "Untuk anak (semua)", value: child * dedF });
+    if (dedF < 1) breakdown.push({ label: "Penjimatan deductible / co-pay", value: -(gross - monthly) });
 
-    var tierLabel = tier === "basic" ? "Asas" : tier === "premium" ? "Premium" : "Standard";
+    var tierLabel = tier === "basic" ? "Asas (bilik rendah, had tahunan rendah)" : tier === "premium" ? "Premium (bilik tinggi, tanpa had tahunan)" : "Standard (bilik sederhana, had tahunan tinggi)";
+    var dedLabel = deductible === "high" ? "Deductible tinggi (kongsi kos besar)" : deductible === "moderate" ? "Deductible sederhana" : "Tiada deductible";
     return {
       primaryLabel: "Anggaran Caruman Sebulan (Keluarga)",
       primaryValue: monthly,
@@ -145,9 +167,10 @@
         spouseAge > 0 ? "Umur pasangan: " + spouseAge : "Tiada pasangan",
         "Bilangan anak: " + children,
         "Status merokok: " + (smoker === "smoker" ? "Merokok" : "Tidak merokok"),
-        "Tahap plan: " + tierLabel
+        "Tahap plan: " + tierLabel,
+        "Deductible / co-pay: " + dedLabel
       ],
-      note: "Anggaran ini panduan sahaja. Caruman sebenar bergantung kepada hasil underwriting penuh oleh syarikat takaful berkenaan.",
+      note: "Bilik & makan (Room & Board) dan had tahunan adalah dua faktor utama yang menentukan harga mana-mana plan perubatan. Memilih deductible atau co-payment menurunkan caruman kerana anda berkongsi sebahagian kos. Anggaran ini panduan sahaja; caruman sebenar bergantung kepada hasil underwriting penuh oleh syarikat takaful berkenaan.",
       lead: { nilai: Math.round(monthly) }
     };
   }
